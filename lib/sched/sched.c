@@ -163,7 +163,7 @@ void sched_resume(int d, uint32_t reason) {
 
 bool sched_suspended(int d, uint32_t reason) { return (s_ex[d].nextsuspend & reason) != 0; }
 
-void sched_yield(int d) { sched_suspend(d, SCHED_SUSPEND_TIMESLICE, false); }
+void sched_yield_cpu(int d) { sched_suspend(d, SCHED_SUSPEND_TIMESLICE, false); }
 
 // machine().time(): the timer's time in a callback, the running device's while it runs, else the base
 static bool s_in_cb;
@@ -200,6 +200,13 @@ static int s_perfect_cpu;               // the config's perfect_quantum_device, 
 static int s_ncpus;                     // CPUs set up so far
 
 // compute_perfect_interleave: the second smallest of the CPUs' minimum quanta
+// (GCC's -O3 inlines it into sched_cpu() and, with SCHED_CPUS 1, warns that
+// s_ex[1] is past the end: it can't see that s_ncpus never passes SCHED_CPUS.
+// The warning is off for GCC here, which changes nothing it builds.)
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+#endif
 static void s_perfect_interleave(void) {
 	if (s_ncpus == 0) return;
 	int64_t smallest = s_ex[0].minq, perfect = SCHED_SEC - 1;
@@ -211,6 +218,9 @@ static void s_perfect_interleave(void) {
 	s_qmin = perfect;
 	for (int i = 0; i < s_nq; i++) s_q[i].actual = s_q[i].requested > s_qmin ? s_q[i].requested : s_qmin;
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 static void s_quantum_insert(sched_time_t quantum, sched_time_t duration);
 static void s_base_quantum(void) {      // rebuild_execute_list's first: the core scheduling quantum
