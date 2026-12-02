@@ -14,6 +14,7 @@ arc_screen_t jrg_screen;
 arc_dac_t jrg_dac;
 arc_run_t jrg_run;
 uint32_t jrg_dropped;
+uint8_t jrg_dsw = 0xc9;
 static arc_sprites_t sprites;
 static arc_heal_t heal;
 static wsg_pcm_t pcm;
@@ -62,14 +63,28 @@ void jrg_screen_init(void) {
     arc_dac_init(&jrg_dac);
 }
 
+static bool screen_off;                 // R1 as the lists have sent it: the display off
+
 void jrg_start(void) {
     jr_decrypt();
     jr_gfx_decode(G2C, g2e);            // (the tiles first: 2c is in the sprites' room)
     jr_palette_decode(p9e, p9f, p9p);
+    jrg_restart();
+}
+
+// (the decoding above is done once: the program's XOR and the tiles are in place)
+void jrg_restart(void) {
     jrpic_init();
+    jrpic_forget();                     // (at the start, as it is already: nothing drawn)
     arc_screen_sprites(&jrg_screen, &sprites);
     arc_heal_init(&heal);
+    memset(keep, 0, sizeof keep);
+    memset(&latest, 0, sizeof latest);
+    memset(&actors, 0, sizeof actors);
+    memset(&actors_next, 0, sizeof actors_next);
+    screen_off = false;
     jr_power_on(p7p, on_frame);
+    jr.dsw = jrg_dsw;
     wsg_pcm_init(&pcm, (uint64_t)jr.snd.rate * ARC_PCM_PERIOD_T, (uint64_t)ARC_PCM_N * 3579545u,
                  (float)ARC_PCM_N * 3579545.0f / (float)ARC_PCM_PERIOD_T, 15.0f);
     arc_run_start(&jrg_run, jr_now(), ARC_CYCLES_Q16(JR_HZ), 2600, 4);
@@ -78,8 +93,6 @@ void jrg_start(void) {
 // The WSG's level on the DAC: MAME's route gain (1.0) x the DAC's levels
 // for MAME's 1.0 x 64
 #define JRG_GAIN (1.0f * 2000.0f * 64.0f)
-
-static bool screen_off;                 // R1 as the lists have sent it: the display off
 
 #ifdef JRPIC_WHOLE
 // The test builds with the whole maze (jrwhole.c): is the last picture

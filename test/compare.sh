@@ -15,12 +15,15 @@
 # VBLANKs beside MAME's in side/. Needs MAME's jrpacman.zip (JR_ROMS); never put
 # it in the repository. The console's picture is the plugin's, the whole
 # maze at half size; JRPIC_WHOLE=2: at the screen's width, JRPIC_VIEWS=1:
-# 0.1.1's three views (src/jrpic.h).
+# 0.1.1's three views (src/jrpic.h). JR_DSW=8d sets the DIP switches, as
+# MAME's DSW1 port reads them (its defaults c9; 8d: 5 lives, bonus at
+# 10,000, hard): the model gets them with -dsw, MAME through a cfg file
+# (mame-dump.sh -cfg), as if set in its menu.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 mode=${1:-attract}
 [ -n "$JR_ROMS" ] && [ -f "$JR_ROMS" ] || { echo "compare.sh: set JR_ROMS to your MAME jrpacman.zip" >&2; exit 2; }
-out=${TMPDIR:-/tmp}/jr-compare-$mode${JRPIC_WHOLE:+-whole$JRPIC_WHOLE}${JRPIC_VIEWS:+-views}
+out=${TMPDIR:-/tmp}/jr-compare-$mode${JRPIC_WHOLE:+-whole$JRPIC_WHOLE}${JRPIC_VIEWS:+-views}${JR_DSW:+-dsw}
 rm -rf "$out"; mkdir -p "$out/roms"
 unzip -q -o "$JR_ROMS" -d "$out/roms"
 case $mode in
@@ -28,6 +31,22 @@ case $mode in
     play) frames=${2:-7200}; script="$here/test/play.script"; pixevery=60 ;;
     *) echo "compare.sh: attract or play" >&2; exit 2 ;;
 esac
+cfg=
+if [ -n "${JR_DSW:-}" ]; then
+    d=$((0x$JR_DSW))
+    # each switch as MAME's cfg keeps a change made in its menu: mask, MAME's default, the value
+    cfg=$out/jrpacman.cfg
+    {
+        echo '<?xml version="1.0"?>'
+        echo '<mameconfig version="10"><system name="jrpacman"><input>'
+        for f in "3 1" "12 8" "48 0" "64 64" "128 128"; do
+            # shellcheck disable=SC2086
+            set -- $f
+            echo "<port tag=\":DSW1\" type=\"DIPSWITCH\" mask=\"$1\" defvalue=\"$2\" value=\"$((d & $1))\" />"
+        done
+        echo '</input></system></mameconfig>'
+    } > "$cfg"
+fi
 sdk=$here/sdk/firmware/revc/sdk
 cc -std=c11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -DJR_WRITE_HOOK \
     ${JRPIC_WHOLE:+-DJRPIC_WHOLE=$JRPIC_WHOLE} ${JRPIC_VIEWS:+-DJRPIC_VIEWS=1} \
@@ -37,8 +56,9 @@ cc -std=c11 -O2 -g -Wall -Wextra -Wno-missing-field-initializers -DJR_WRITE_HOOK
     "$here/lib/arcade/arcscreen.c" "$here/lib/arcade/arclist.c" "$sdk/cvscale.c" "$here/test/model/model.c" \
     -o "$out/model"
 "$here/tools/mame-compare/mame-dump.sh" "$here/test/jr.desc" "$out" -roms "$JR_ROMS" -frames "$frames" \
-    -pixevery "$pixevery" ${script:+-script "$script"} >"$out/mame-dump.log" 2>&1 || { cat "$out/mame-dump.log"; exit 1; }
-"$out/model" "$out/roms" "$out" -frames "$frames" -pixevery "$pixevery" ${script:+-script "$script"} -console
+    -pixevery "$pixevery" ${script:+-script "$script"} ${cfg:+-cfg "$cfg"} >"$out/mame-dump.log" 2>&1 || { cat "$out/mame-dump.log"; exit 1; }
+"$out/model" "$out/roms" "$out" -frames "$frames" -pixevery "$pixevery" ${script:+-script "$script"} -console \
+    ${JR_DSW:+-dsw "$JR_DSW"}
 python3 -I "$here/tools/mame-compare/compare.py" "$here/test/jr.desc" "$out/mame.dump" "$out/model.dump" \
     "$out/mame.pix" "$out/model.pix" --taps "$out/mame.taps" "$out/model.taps"
 # The console's picture of the same VBLANKs (src/jrpic.c), beside MAME's:

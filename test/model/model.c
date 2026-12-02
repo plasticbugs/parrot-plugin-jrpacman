@@ -8,7 +8,7 @@
 // with the Jr. Pac-Man tilemap: pacman_v.cpp), and the writes to the I/O
 // page with their machine times. Not for the cart.
 //
-//   model ROMDIR OUT [-frames N] [-script FILE] [-pixevery N] [-wav FILE] [-console]
+//   model ROMDIR OUT [-frames N] [-script FILE] [-pixevery N] [-wav FILE] [-console] [-dsw HEX]
 //
 // ROMDIR holds the set's files, loose (found by CRC-32, whatever their
 // names). OUT gets model.dump, model.pix (and model.rot), model.taps, and
@@ -16,7 +16,8 @@
 // -console adds OUT/console.pix: the console's picture (256 x 192, the
 // plugin's src/jrpic.c, the sprites as the TMS9918 shows them) of the
 // same VBLANK as each of model.pix's, all drawn at once, for
-// tools/png256.py side by side with MAME's.
+// tools/png256.py side by side with MAME's. -dsw HEX: the DIP switches as
+// MAME's DSW1 port reads them (its defaults c9), as the settings page sets them.
 //
 // Ported by the Parrot Cart contributors. MAME's license is BSD-3-Clause.
 #include <dirent.h>
@@ -244,16 +245,18 @@ static void on_frame(void) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: model ROMDIR OUT [-frames N] [-script FILE] [-pixevery N] [-wav FILE]\n");
+        fprintf(stderr, "usage: model ROMDIR OUT [-frames N] [-script FILE] [-pixevery N] [-wav FILE] [-console] [-dsw HEX]\n");
         return 2;
     }
     const char *dir = argv[1], *out = argv[2], *script_path = NULL, *wav_path = NULL;
+    int dsw = -1;
     for (int i = 3; i < argc; i++) {
         if (!strcmp(argv[i], "-frames") && i + 1 < argc) nframes = (uint32_t)atoi(argv[++i]);
         else if (!strcmp(argv[i], "-script") && i + 1 < argc) script_path = argv[++i];
         else if (!strcmp(argv[i], "-pixevery") && i + 1 < argc) pixevery = (uint32_t)atoi(argv[++i]);
         else if (!strcmp(argv[i], "-wav") && i + 1 < argc) wav_path = argv[++i];
         else if (!strcmp(argv[i], "-console")) console = stdout;     // (opened below)
+        else if (!strcmp(argv[i], "-dsw") && i + 1 < argc) dsw = (int)strtol(argv[++i], NULL, 16);
         else {
             fprintf(stderr, "model: %s?\n", argv[i]);
             return 2;
@@ -301,6 +304,7 @@ int main(int argc, char **argv) {
     uint32_t wav_n = 0;
     jr_write_hook = on_write;
     jr_power_on(p7p, on_frame);
+    if (dsw >= 0) jr.dsw = (uint8_t)dsw;    // (as the plugin's jrg_restart)
     uint64_t t = 0;
     while (jr.frames < nframes) {
         t += 3072;                      // a millisecond at a time

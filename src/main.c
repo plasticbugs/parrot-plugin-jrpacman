@@ -10,6 +10,13 @@
 // /ARCADE/jrpacman.zip), wherever the menu found it, or under an older
 // menu /ARCADE, then /JRPACMAN and /JRPACMAN.ZIP.
 //
+// Keypad 3 on either controller (or a USB pad's Home) opens the settings
+// page: the board's DIP switches by MAME's names (lib/dips,
+// src/jrpacman_dips.h), kept in jrpacman.dip next to the set. A change
+// starts the board again, as at power on. The file is made by the menu
+// (firmware 1.14, USES dips): the plugin, short of RAM, only writes into it
+// (DIPS_NO_CREATE, jrdips.c).
+//
 //   note "JRPAC 60/s 0L 8.7ms s0 h1"  pictures a second, lists run again since
 //                                    the start, the slowest list, the bus loop's
 //                                    refusals (with JRPIC_VIEWS, then " v3":
@@ -25,17 +32,23 @@
 #include "cvinput.h"
 #include "cvsd.h"
 #include "cvusb.h"
+#include "dips/dipsarc.h"
+#include "dips/dipscard.h"
 #include "font8.h"
 #include "gbkernel.h"
 #include "handoff.h"
 #include "jr.h"
 #include "jrgame.h"
+#include "jrpacman_dips.h"
 #include "jrpic.h"
 
 static arc_coin_t coin;
 static arc_late_t late;
 static uint8_t list[CVF_LIST_MAX];
 static fs_t fs;
+static dips_t dips;                     // the settings page and the board's switches
+static char folder_buf[FS_LNAME];
+static const char *folder = "/";        // the set's folder: jrpacman.dip's
 
 // ---- the console ---------------------------------------------------------------------------------
 static void tick(void) { cvf_task(time_us_32()); }
@@ -98,11 +111,14 @@ static uint8_t four_way(uint8_t held) {
     return held ? way : 0;
 }
 
-static void controls(uint8_t *p1, uint8_t *p2) {
+// *page: the settings page's keys (lib/dips): keypad 3 on either
+// controller or a pad's Home, the stick, and a fire button or a pad's face
+// button (the game has none of its own)
+static void controls(uint8_t *p1, uint8_t *p2, unsigned *page) {
     uint8_t joy, fire, lines, joy2, fire2, lines2;
     cvf_input(&joy, &fire, &lines);
     cvf_input2(&joy2, &fire2, &lines2);
-    const int key = cvin_decode_key(lines);
+    const int key = cvin_decode_key(lines), key2 = cvin_decode_key(lines2);
     uint32_t dirs = 0, buttons = 0;
     gamepad_t p;
     for (int n = 0; n < 2; n++)
@@ -127,7 +143,42 @@ static void controls(uint8_t *p1, uint8_t *p2) {
 #endif
     *p1 = (uint8_t)(four_way(held) | (arc_coin(&coin, coin_key) ? JR_P1_COIN : 0));
     *p2 = (uint8_t)((start1 ? JR_P2_START1 : 0) | (start2 ? JR_P2_START2 : 0));
+    const bool fire_on = (fire & 3) != 3 || (fire2 & 3) != 3 || (buttons & (GP_SOUTH | GP_EAST | GP_WEST | GP_NORTH));
+    *page = dips_keys(held & JR_P1_UP, held & JR_P1_DOWN, held & JR_P1_LEFT, held & JR_P1_RIGHT, fire_on, key, key2,
+                      buttons & GP_HOME);
 }
+
+// ---- the settings page (lib/dips's dips_frame()) -----------------------------------------
+// The board stops while it's up; the lists are plain ones, the page and silence.
+static void page_open(void *ctx) {
+    (void)ctx;
+    dips_arc_open(&jrg_screen);
+}
+
+static void page_list(void *ctx) {
+    (void)ctx;
+    uint8_t psg[10];
+    send(dips_arc_list(&dips, &jrg_screen, list, psg, arc_dac_silence(&jrg_dac, psg)));
+}
+
+// the page closed (a change is in jrpacman.dip already, written by
+// dips_frame()). Changed: the board at power on with the switches.
+// Either way the whole picture drawn again over the page (jrpic_forget()),
+// the coin and the stick from new, and the late count started again.
+static void page_back(void *ctx, bool changed) {
+    (void)ctx;
+    if (changed) {
+        if (!dips.saved) cvf_note("JRPAC: settings not saved");
+        jrg_dsw = dips_port(&dips, 0, jrg_dsw);
+        jrg_restart();
+    }
+    jrpic_forget();
+    coin = (arc_coin_t){0};
+    way = held_was = 0;
+    arc_late_start(&late, cvf_frames(), cvf_waiting());
+}
+
+static const dips_calls_t page_calls = {page_open, page_list, page_back};
 
 int main(void) {
     static const cvf_config_t cfg = {gbkernel_bin, GBKERNEL_BIN_LEN, handoff_bin, HANDOFF_BIN_LEN};
@@ -156,18 +207,27 @@ int main(void) {
         }
         stop("THE GAME ISN'T ON THE CARD", line, first, "PUT MAME'S JRPACMAN.ZIP", "IN /ARCADE ON THE CARD", note);
     }
+    // the switches: MAME's, or jrpacman.dip's next to the set (the list's
+    // room is free for a sector); the card kept mounted for the page's saving
+    dips_init(&dips, &jrpacman_dips);
+    folder = dips_folder(&fs, "/JRPACMAN", folder_buf);
+    if (dips_load(&dips, &fs, folder, list)) jrg_dsw = dips_port(&dips, 0, jrg_dsw);
+    fs_set_writer(&fs, cvsd_write);
     jrg_start();
     arc_late_start(&late, cvf_frames(), cvf_waiting());
     uint32_t pics = 0, t_note = time_us_32(), slowest = 0;
     for (;;) {
         cvusb_task();
         uint8_t p1, p2;
-        controls(&p1, &p2);
-        const uint32_t t0 = time_us_32();
-        const size_t n = jrg_list(list, p1, p2);
-        const uint32_t took = time_us_32() - t0;
-        if (took > slowest) slowest = took;
-        send(n);
+        unsigned page;
+        controls(&p1, &p2, &page);
+        if (dips_frame(&dips, page, &fs, folder, list, &page_calls, NULL)) {
+            const uint32_t t0 = time_us_32();
+            const size_t n = jrg_list(list, p1, p2);
+            const uint32_t took = time_us_32() - t0;
+            if (took > slowest) slowest = took;
+            send(n);
+        }
 #ifdef JR_TRACE
         // (the Mac only, for test/strips.sh: each list's time, and the jumps begun and done)
         fprintf(stderr, "jr: %u ms %u %u\n", (unsigned)(time_us_32() / 1000), (unsigned)jrpic_stats.started,

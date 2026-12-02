@@ -8,7 +8,10 @@ Jr. Pac-Man, the 1983 Bally Midway arcade game, on a ColecoVision. It runs the a
 - \* or # (Select on a USB pad): coin
 - 1 (Start on a USB pad): one player
 - 2: two players. They take turns with the same stick, as on the arcade cabinet.
+- 3 on either controller (Home on a USB pad): the settings page
 - RESET, or both fire buttons and \* held for 2 seconds (Select and Start on a USB pad): back to the cart's menu
+
+The settings page has the arcade's DIP switches: the lives, the bonus life, the difficulty and the coins. A change starts the game again and is kept in `jrpacman.dip` next to the set, with cart firmware 1.14 or later.
 
 ## What it needs
 
@@ -56,7 +59,8 @@ ninja -C build
 
 The tests read MAME's set from `JR_ROMS`, never from the repository:
 
-- `test/compare.sh attract` and `test/compare.sh play`: the board against MAME 0.288, frame by frame, with the console's picture beside MAME's
+- `test/compare.sh attract` and `test/compare.sh play`: the board against MAME 0.288, frame by frame, with the console's picture beside MAME's. `JR_DSW=8d` sets the DIP switches in both
+- `test/dips.sh`: the settings page. The board started again with new switches against one powered on with them (`test/restart.c`), then the plugin on the model with a card as the menu leaves it, the same card again, and cards with no `jrpacman.dip`, each checked in MAME's real kernel too when `MAME_ROMPATH` has the ColecoVision BIOS
 - `test/sound.sh`: the cart's samples against MAME's sound
 - `test/actors.sh`: the ghosts and the fruit off the arcade's screen, at every frame of the attract, a two-player game, a game with levels cleared by the rack test, and games played at random. Where the arcade shows them, the places read from the game must be the arcade's own
 - `test/bench.c`: the cart's time for each list (`tools/armcount`)

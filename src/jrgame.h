@@ -30,6 +30,13 @@ void jrg_roms_place(uint8_t *scratch);
 void jrg_screen_init(void);
 // once the ROMs are in: decode them and power the board on
 void jrg_start(void);
+// the board's DIP switches as MAME's DSW1 port reads them (MAME's
+// defaults, 0xc9, until the plugin sets them), for jrg_start and jrg_restart
+extern uint8_t jrg_dsw;
+// the board at power on again, with jrg_dsw (the settings page's change):
+// the sound, the lists' count and the picture from new, the ROMs as
+// jrg_start decoded them
+void jrg_restart(void);
 // One list into out (CVF_LIST_MAX of room): the inputs as the board's
 // ports have them pressed (jr_inputs). Returns its length.
 size_t jrg_list(uint8_t *out, uint8_t p1, uint8_t p2);
