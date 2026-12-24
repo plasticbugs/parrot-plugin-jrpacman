@@ -32,6 +32,6 @@ cvcart_features(jr_pac_man PADS CARD)
 set_source_files_properties(src/jr.c src/jrpic.c src/jrwhole.c ${PARROTCART_DIR}/lib/wsg/wsg.c
     PROPERTIES COMPILE_OPTIONS "-O3;-fno-data-sections")
 target_compile_definitions(jr_pac_man PRIVATE Z80_NO_TRACE ${JR_PICTURE_DEF})
-cvcart_plugin(jr_pac_man ID parrotcart.jrpacman NAME "Jr. Pac-Man" VERSION 0.1.8 BY "Parrot Cart"
+cvcart_plugin(jr_pac_man ID parrotcart.jrpacman NAME "Jr. Pac-Man" VERSION 0.1.9 BY "Parrot Cart"
               ICON src/icon.txt README README.md FILE JRPACMAN.CVP
               NEEDS /ARCADE/jrpacman.zip USES dips)
